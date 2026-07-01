@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ops · Pod access — variant comparison</title>
+<style>
+:root {
+  --bg:#f5f0e8; --panel:#fffcf6; --border:#e5ddd0; --border-2:#c9bfae; --text:#1a1200; --muted:#6b5e47; --faint:#998b72;
+  --accent:#8b6f00; --accent-soft:#a88200; --green:#166534; --hover:#ede6d6; --active:#e4dcc8; --recess:#ece5d8;
+  --amber:#b45309; --red:#dc2626; --json-number:#1e40af;
+  --k-svc-fg:#15803d; --k-svc-bg:#e6f4ec;
+  --shadow:0 1px 2px rgba(26,18,0,.06),0 4px 16px rgba(26,18,0,.06);
+}
+.dark {
+  --bg:#1a1200; --panel:#251a00; --border:#3a2c0a; --border-2:#5c4814; --text:#f5f0e8; --muted:#b8ac93; --faint:#7a6e55;
+  --accent:#ffd000; --accent-soft:#e0b600; --green:#4ade80; --hover:#2e2208; --active:#3a2c0a; --recess:#120c00;
+  --amber:#facc15; --red:#f87171; --json-number:#93c5fd;
+  --k-svc-fg:#7ed49b; --k-svc-bg:#142010;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 22px rgba(0,0,0,.35);
+}
+* { box-sizing:border-box; }
+html,body { margin:0; height:100%; }
+body { background:var(--recess); color:var(--text); font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; font-size:13px; -webkit-font-smoothing:antialiased; }
+.mono { font-family:ui-monospace,"SF Mono",Menlo,monospace; }
+button { font-family:inherit; cursor:pointer; }
+svg.ic { width:15px; height:15px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.float-card { background:var(--panel); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); }
+.hidden { display:none !important; }
+
+/* page header */
+.page { padding:14px; max-width:1500px; margin:0 auto; }
+.page-head { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+.page-head h1 { font-size:16px; margin:0; font-weight:800; }
+.page-head p { margin:0; color:var(--muted); font-size:12px; }
+.spacer { flex:1; }
+.theme-seg { display:flex; border:1px solid var(--border-2); border-radius:8px; overflow:hidden; height:28px; }
+.theme-seg button { border:none; background:transparent; color:var(--muted); padding:0 10px; font-size:11px; font-weight:600; }
+.theme-seg button.on { background:var(--accent); color:var(--panel); }
+.dark .theme-seg button.on { color:#1a1200; }
+
+.cols { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+@media(max-width:1180px){ .cols { grid-template-columns:1fr; } }
+.variant { overflow:hidden; }
+.variant-head { padding:11px 14px; border-bottom:1px solid var(--border); background:var(--bg); border-radius:12px 12px 0 0; }
+.variant-head .tag { font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:var(--accent); }
+.variant-head h2 { font-size:14px; margin:2px 0 3px; font-weight:800; }
+.variant-head .desc { font-size:11.5px; color:var(--muted); line-height:1.4; }
+
+/* mini ops panel */
+.mini { display:grid; grid-template-columns:186px 1fr; height:460px; background:var(--panel); border-radius:0 0 12px 12px; }
+.nav { overflow-y:auto; border-right:1px solid var(--border); padding:6px 0; }
+.nav-group { padding:9px 12px 3px; font-size:9.5px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--faint); }
+.nav-item { display:flex; align-items:center; gap:8px; width:100%; text-align:left; border:none; background:transparent;
+  padding:5px 12px; color:var(--text); font-size:12px; border-left:2px solid transparent; }
+.nav-item:hover { background:var(--hover); }
+.nav-item.active { background:color-mix(in srgb,var(--accent) 14%,transparent); color:var(--accent); border-left-color:var(--accent); font-weight:600; }
+.nav-item .ico { width:15px; display:inline-flex; justify-content:center; color:var(--muted); flex-shrink:0; }
+.nav-item.active .ico { color:var(--accent); }
+.nav-item .grow { flex:1; }
+.nav-item .count { font-size:10px; color:var(--faint); }
+.nav-item.active .count { color:var(--accent-soft); }
+.nav-item.dim { color:var(--faint); }
+
+/* main */
+.main { display:flex; flex-direction:column; min-width:0; }
+.crumbs { display:flex; align-items:center; gap:6px; padding:8px 13px; font-size:11px; color:var(--muted); border-bottom:1px solid var(--border); }
+.crumbs b { color:var(--text); }
+.crumbs .link { color:var(--accent); cursor:pointer; }
+.body { flex:1; overflow:auto; }
+
+table.rt { width:100%; border-collapse:collapse; font-size:11.5px; }
+.rt thead th { position:sticky; top:0; background:var(--panel); text-align:left; font-weight:700; color:var(--text); padding:7px 10px; border-bottom:1px solid var(--border); white-space:nowrap; }
+.rt thead th.num { text-align:right; }
+.rt tbody td { padding:6px 10px; border-bottom:1px solid var(--border); white-space:nowrap; }
+.rt tbody td.num { text-align:right; }
+.rt tbody tr:hover { background:var(--hover); cursor:pointer; }
+.rt .name { font-weight:600; }
+.chev { color:var(--faint); }
+.badge { display:inline-block; padding:1px 7px; border-radius:999px; font-size:10px; font-weight:700; }
+.b-ok { background:var(--k-svc-bg); color:var(--k-svc-fg); }
+.b-warn { background:color-mix(in srgb,var(--amber) 16%,transparent); color:var(--amber); }
+.b-err { background:color-mix(in srgb,var(--red) 16%,transparent); color:var(--red); }
+.ratio { font-weight:700; }
+.dots { display:inline-flex; gap:3px; vertical-align:middle; }
+.dots i { width:8px; height:8px; border-radius:2px; display:inline-block; }
+.d-ok { background:var(--green); } .d-warn { background:var(--amber); } .d-err { background:var(--red); }
+
+/* controller detail */
+.detail-head { padding:12px 14px; border-bottom:1px solid var(--border); }
+.detail-head .kind { font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:var(--accent); }
+.detail-head .title { font-size:15px; font-weight:800; margin-top:2px; }
+.stat-row { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+.stat { border:1px solid var(--border); border-radius:8px; padding:6px 10px; min-width:78px; }
+.stat .l { font-size:9px; font-weight:800; text-transform:uppercase; color:var(--faint); }
+.stat .v { font-size:16px; font-weight:800; margin-top:1px; }
+.sec-label { font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.04em; color:var(--faint); padding:12px 14px 4px; display:flex; align-items:center; gap:6px; }
+.sec-label .c { color:var(--muted); font-weight:700; }
+
+/* search-first pods */
+.searchbar { padding:12px 14px; border-bottom:1px solid var(--border); }
+.searchbox { display:flex; align-items:center; gap:8px; height:32px; padding:0 10px; border-radius:9px; border:1px solid var(--border-2); background:var(--bg); }
+.searchbox input { border:none; background:transparent; outline:none; color:var(--text); font-size:12.5px; flex:1; }
+.empty { display:grid; place-items:center; height:100%; color:var(--faint); text-align:center; padding:30px; }
+.empty svg { opacity:.5; }
+.hint { font-size:11px; margin-top:8px; }
+.warn-note { display:flex; gap:8px; align-items:flex-start; margin:12px 14px; padding:8px 10px; border-radius:8px;
+  background:color-mix(in srgb,var(--amber) 12%,transparent); border:1px solid color-mix(in srgb,var(--amber) 35%,transparent); font-size:11px; color:var(--amber); }
+.chip-x { font-size:10px; padding:2px 8px; border-radius:999px; background:var(--hover); color:var(--muted); font-weight:600; }
+.take { font-size:11.5px; color:var(--muted); padding:10px 14px; border-top:1px solid var(--border); background:var(--bg); border-radius:0 0 12px 12px; }
+.take b { color:var(--text); }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>ops · how to reach a Pod</h1>
+      <p>Pods removed from top-level nav — thousands of bare pods don't belong in a flat list. Two ways to get to one:</p>
+    </div>
+    <div class="spacer"></div>
+    <div class="theme-seg" id="themeSeg">
+      <button data-t="light">Light</button>
+      <button data-t="dark">Dark</button>
+      <button data-t="system" class="on">System</button>
+    </div>
+  </div>
+
+  <div class="cols">
+
+    <!-- ============ VARIANT A ============ -->
+    <div class="variant float-card">
+      <div class="variant-head">
+        <div class="tag">Variant A</div>
+        <h2>Drill-in from controller</h2>
+        <div class="desc">Nav lists only controllers — no Pods entry at all. Click a controller → its detail view lists <b>its</b> pods, already scoped to namespace + owner. Pods are never global.</div>
+      </div>
+      <div class="mini">
+        <nav class="nav">
+          <div class="nav-group">Workloads</div>
+          <button class="nav-item" onclick="A_show('overview',this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9v9z"/></svg></span><span class="grow">Overview</span></button>
+          <button class="nav-item active" onclick="A_show('deploys',this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12h8"/></svg></span><span class="grow">Deployments</span><span class="count">14</span></button>
+          <button class="nav-item" onclick="A_show('sts',this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg></span><span class="grow">Stateful Sets</span><span class="count">2</span></button>
+          <button class="nav-item" onclick="A_show('ds',this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="1"/><rect x="4" y="14" width="16" height="6" rx="1"/></svg></span><span class="grow">Daemon Sets</span><span class="count">3</span></button>
+          <button class="nav-item" onclick="A_show('rs',this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="7" width="14" height="14" rx="2"/><path d="M7 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2"/></svg></span><span class="grow">Replica Sets</span><span class="count">14</span></button>
+          <button class="nav-item" onclick="A_show('jobs',this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span><span class="grow">Jobs</span><span class="count">5</span></button>
+          <button class="nav-item" onclick="A_show('cron',this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2 2"/></svg></span><span class="grow">Cron Jobs</span><span class="count">4</span></button>
+          <div class="nav-group" style="opacity:.5">— no Pods entry —</div>
+        </nav>
+
+        <div class="main">
+          <!-- deployments list -->
+          <div id="A-deploys" class="main" style="flex:1">
+            <div class="crumbs"><b>Workloads</b> <span>›</span> <b>Deployments</b> <span style="color:var(--faint)">· 14 · click one for its pods</span></div>
+            <div class="body">
+              <table class="rt">
+                <thead><tr><th>Name</th><th>Namespace</th><th class="num">Pods</th><th>Status</th><th>Age</th><th></th></tr></thead>
+                <tbody id="A-deployRows"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- deployment detail with its pods -->
+          <div id="A-detail" class="main hidden" style="flex:1">
+            <div class="crumbs"><span class="link" onclick="A_back()">Deployments</span> <span>›</span> <b id="A-dName">web</b></div>
+            <div class="detail-head">
+              <div class="kind">Deployment</div>
+              <div class="title" id="A-dTitle">web</div>
+              <div class="stat-row">
+                <div class="stat"><div class="l">Ready</div><div class="v">3 / 3</div></div>
+                <div class="stat"><div class="l">Up-to-date</div><div class="v">3</div></div>
+                <div class="stat"><div class="l">Available</div><div class="v">3</div></div>
+                <div class="stat"><div class="l">Rollout</div><div class="v" style="color:var(--green);font-size:12px;padding-top:3px">Complete</div></div>
+              </div>
+            </div>
+            <div class="sec-label">Pods <span class="c" id="A-podCount">(3)</span> <span style="margin-left:auto;font-weight:600;color:var(--muted);text-transform:none;letter-spacing:0">scoped to this Deployment</span></div>
+            <div class="body">
+              <table class="rt">
+                <thead><tr><th>Name</th><th>Containers</th><th class="num">CPU</th><th class="num">Mem</th><th class="num">Restarts</th><th>Node</th><th>Status</th></tr></thead>
+                <tbody id="A-podRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="take"><b>Best for:</b> the normal flow — you already know which app you're looking at. <b>Weak spot:</b> "find pod <span class="mono">xyz-abc</span> but I don't know its controller" needs the search escape hatch (Variant B).</div>
+    </div>
+
+    <!-- ============ VARIANT B ============ -->
+    <div class="variant float-card">
+      <div class="variant-head">
+        <div class="tag">Variant B</div>
+        <h2>Drill-in + searchable Pods</h2>
+        <div class="desc">Same controller drill-in, <b>plus</b> a Pods entry that opens to a search box and an <b>empty</b> list — it never bulk-loads thousands. Type a name / label / status to load matches. Escape hatch for finding one pod fast.</div>
+      </div>
+      <div class="mini">
+        <nav class="nav">
+          <div class="nav-group">Workloads</div>
+          <button class="nav-item" onclick="B_show('deploys',this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12h8"/></svg></span><span class="grow">Deployments</span><span class="count">14</span></button>
+          <button class="nav-item" onclick="B_show('deploys',this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg></span><span class="grow">Stateful Sets</span><span class="count">2</span></button>
+          <button class="nav-item" onclick="B_show('deploys',this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="1"/><rect x="4" y="14" width="16" height="6" rx="1"/></svg></span><span class="grow">Daemon Sets</span><span class="count">3</span></button>
+          <button class="nav-item" onclick="B_show('deploys',this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="7" width="14" height="14" rx="2"/><path d="M7 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2"/></svg></span><span class="grow">Replica Sets</span><span class="count">14</span></button>
+          <button class="nav-item" onclick="B_show('deploys',this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span><span class="grow">Jobs</span><span class="count">5</span></button>
+          <button class="nav-item" onclick="B_show('deploys',this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2 2"/></svg></span><span class="grow">Cron Jobs</span><span class="count">4</span></button>
+          <div class="nav-group">Find</div>
+          <button class="nav-item active" onclick="B_show('pods',this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg></span><span class="grow">Pods</span><span style="font-size:9px;color:var(--faint)">search</span></button>
+        </nav>
+
+        <div class="main">
+          <!-- controllers placeholder -->
+          <div id="B-deploys" class="main hidden" style="flex:1">
+            <div class="crumbs"><b>Workloads</b> <span>›</span> <b>Deployments</b></div>
+            <div class="body"><div class="empty"><div><svg viewBox="0 0 24 24" width="34" height="34" style="stroke:currentColor;fill:none;stroke-width:1.4"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12h8"/></svg><div class="hint">Same controller list &amp; drill-in as Variant A.</div></div></div></div>
+          </div>
+
+          <!-- searchable pods -->
+          <div id="B-pods" class="main" style="flex:1">
+            <div class="searchbar">
+              <div class="searchbox">
+                <svg class="ic" viewBox="0 0 24 24" width="14" height="14" style="color:var(--muted)"><circle cx="11" cy="11" r="7"/><path d="m21 21-4-4"/></svg>
+                <input id="B-query" placeholder="name, label (app=web), or status…  — type to load" oninput="B_search(this.value)" />
+              </div>
+              <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+                <span class="chip-x">status:CrashLoopBackOff</span>
+                <span class="chip-x">status:Pending</span>
+                <span class="chip-x">restarts&gt;3</span>
+                <span class="chip-x">app=payments-api</span>
+              </div>
+            </div>
+            <div class="warn-note" id="B-warn">
+              <svg class="ic" viewBox="0 0 24 24" width="14" height="14"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+              <div><b>~3,140 pods</b> in this cluster — the list stays empty until you filter. Never bulk-loaded.</div>
+            </div>
+            <div class="body" id="B-results">
+              <div class="empty"><div>
+                <svg viewBox="0 0 24 24" width="34" height="34" style="stroke:currentColor;fill:none;stroke-width:1.4"><circle cx="11" cy="11" r="7"/><path d="m21 21-4-4"/></svg>
+                <div class="hint">Type a query to search across all controllers &amp; namespaces.</div>
+              </div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="take"><b>Best for:</b> alerts naming a pod you must find fast. <b>Cost:</b> keeps a "Pods" entry (slightly muddies the "no global pod list" story) — but it's guarded: empty until filtered, with the count warning.</div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+/* theme */
+const seg = document.getElementById('themeSeg');
+const mq = matchMedia('(prefers-color-scheme: dark)');
+let mode='system';
+function apply(){ document.documentElement.classList.toggle('dark', mode==='dark'||(mode==='system'&&mq.matches)); }
+seg.onclick=e=>{ const b=e.target.closest('button'); if(!b)return; mode=b.dataset.t; [...seg.children].forEach(c=>c.classList.toggle('on',c===b)); apply(); };
+mq.addEventListener('change',()=>{ if(mode==='system') apply(); });
+apply();
+
+/* data */
+const deployments = [
+  ['web','default',3,'3/3','b-ok','5d'],
+  ['payments-api','payments',4,'3/4','b-warn','2h'],
+  ['worker','default',2,'2/2','b-ok','1d'],
+  ['coredns','kube-system',2,'2/2','b-ok','30d'],
+  ['grafana','observability',1,'0/1','b-err','20s'],
+];
+const podsByDeploy = {
+  web: [
+    ['web-6f8b5d4c9-2ntql',['ok'],'42m','96Mi',0,'ip-10-2-4-51','Running','b-ok'],
+    ['web-6f8b5d4c9-p8xrd',['ok'],'39m','94Mi',0,'ip-10-2-3-88','Running','b-ok'],
+    ['web-6f8b5d4c9-k2m9v',['ok'],'40m','92Mi',0,'ip-10-2-2-10','Running','b-ok'],
+  ],
+  'payments-api': [
+    ['payments-api-7d9c-xk2mp',['ok','warn'],'118m','208Mi',3,'ip-10-2-4-51','Running','b-ok'],
+    ['payments-api-7d9c-2wq8l',['ok'],'96m','192Mi',0,'ip-10-2-3-88','Running','b-ok'],
+    ['payments-api-7d9c-nn4rf',['ok'],'101m','198Mi',0,'ip-10-2-2-10','Running','b-ok'],
+    ['payments-api-7d9c-pending',['pend'],'—','—',0,'—','Pending','b-warn'],
+  ],
+};
+const dotClass={ok:'d-ok',warn:'d-warn',err:'d-err',pend:'d-warn'};
+function podRow(p){
+  const [name,cs,cpu,mem,rs,node,status,badge]=p;
+  const dots=cs.map(c=>`<i class="${dotClass[c]}"></i>`).join('');
+  const r = rs>=3?`<span style="color:var(--red);font-weight:700">${rs}</span>`:rs;
+  return `<tr>
+    <td class="name">${name}</td>
+    <td><span class="dots">${dots}</span> <span style="color:var(--faint)">${cs.length}</span></td>
+    <td class="num mono" style="color:var(--muted)">${cpu}</td>
+    <td class="num mono" style="color:var(--muted)">${mem}</td>
+    <td class="num">${r}</td>
+    <td class="mono" style="color:var(--muted)">${node}</td>
+    <td><span class="badge ${badge}">${status}</span></td>
+  </tr>`;
+}
+
+/* ---- Variant A ---- */
+const aBody=document.getElementById('A-deployRows');
+aBody.innerHTML = deployments.map(d=>{
+  const [name,ns,pods,ratio,badge,age]=d;
+  return `<tr onclick="A_open('${name}')">
+    <td class="name">${name}</td>
+    <td class="mono" style="color:var(--muted)">${ns}</td>
+    <td class="num ratio">${pods}</td>
+    <td><span class="badge ${badge}">${ratio.split('/')[0]===ratio.split('/')[1]?'Available':'Progressing'}</span></td>
+    <td style="color:var(--muted)">${age}</td>
+    <td class="chev"><svg class="ic" viewBox="0 0 24 24" width="14" height="14"><path d="M9 6l6 6-6 6"/></svg></td>
+  </tr>`;
+}).join('');
+function A_open(name){
+  document.getElementById('A-deploys').classList.add('hidden');
+  document.getElementById('A-detail').classList.remove('hidden');
+  document.getElementById('A-dName').textContent=name;
+  document.getElementById('A-dTitle').textContent=name;
+  const list = podsByDeploy[name] || podsByDeploy.web;
+  document.getElementById('A-podCount').textContent=`(${list.length})`;
+  document.getElementById('A-podRows').innerHTML = list.map(podRow).join('');
+}
+function A_back(){ document.getElementById('A-detail').classList.add('hidden'); document.getElementById('A-deploys').classList.remove('hidden'); }
+function A_show(view,btn){
+  btn.parentNode.querySelectorAll('.nav-item').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  A_back(); // always land on the (deployments) list for the demo
+}
+A_open('web'); A_back();
+
+/* ---- Variant B ---- */
+function B_show(view,btn){
+  btn.parentNode.querySelectorAll('.nav-item').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('B-pods').classList.toggle('hidden', view!=='pods');
+  document.getElementById('B-deploys').classList.toggle('hidden', view==='pods');
+}
+const allPods = [...(podsByDeploy['payments-api']), ...(podsByDeploy.web),
+  ['billing-cron-28291-h4kmd',['err'],'0m','0Mi',7,'ip-10-2-4-51','CrashLoopBackOff','b-err'],
+  ['grafana-778cd9-x9scl',['pend'],'—','—',0,'—','Pending','b-warn'],
+  ['redis-0',['ok'],'15m','180Mi',0,'ip-10-2-3-88','Running','b-ok'],
+];
+function B_search(q){
+  const res=document.getElementById('B-results');
+  const warn=document.getElementById('B-warn');
+  q=q.trim().toLowerCase();
+  if(!q){
+    warn.classList.remove('hidden');
+    res.innerHTML=`<div class="empty"><div><svg viewBox="0 0 24 24" width="34" height="34" style="stroke:currentColor;fill:none;stroke-width:1.4"><circle cx="11" cy="11" r="7"/><path d="m21 21-4-4"/></svg><div class="hint">Type a query to search across all controllers &amp; namespaces.</div></div></div>`;
+    return;
+  }
+  warn.classList.add('hidden');
+  const matched = allPods.filter(p=>{
+    const [name,,,,rs,,status]=p;
+    if(q.startsWith('status:')) return status.toLowerCase().includes(q.slice(7));
+    if(q.startsWith('restarts>')) return rs > (parseInt(q.slice(9))||0);
+    if(q.includes('=')) return name.includes('payments')||name.includes('web'); // fake label match
+    return name.toLowerCase().includes(q);
+  });
+  if(!matched.length){
+    res.innerHTML=`<div class="empty"><div class="hint">No pods match “${q}”.</div></div>`;
+    return;
+  }
+  res.innerHTML=`<table class="rt"><thead><tr><th>Name</th><th>Containers</th><th class="num">CPU</th><th class="num">Mem</th><th class="num">Restarts</th><th>Node</th><th>Status</th></tr></thead><tbody>${matched.map(podRow).join('')}</tbody></table><div style="padding:8px 12px;font-size:11px;color:var(--faint)">${matched.length} match${matched.length>1?'es':''} · loaded on demand</div>`;
+}
+</script>
+</body>
+</html>

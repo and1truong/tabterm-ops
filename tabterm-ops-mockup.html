@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>tabterm · ops module — mockup</title>
+<style>
+/* ===== tabterm theme tokens (copied from src/client/index.css) ===== */
+:root {
+  --bg: #f5f0e8; --panel: #fffcf6; --header: #fffcf6; --border: #e5ddd0; --border-2: #c9bfae;
+  --text: #1a1200; --muted: #6b5e47; --faint: #998b72; --accent: #8b6f00; --accent-soft: #a88200;
+  --orange: #c2410c; --green: #166534; --json-number: #1e40af; --json-boolean: #6d28d9;
+  --hover: #ede6d6; --active: #e4dcc8; --recess: #ece5d8;
+  --amber: #b45309; --red: #dc2626;
+  --k-claude-fg:#6d28d9; --k-claude-bg:#f3e8ff; --k-shell-fg:#1e40af; --k-shell-bg:#e7eefb;
+  --k-svc-fg:#15803d; --k-svc-bg:#e6f4ec; --k-edit-fg:#b45309; --k-edit-bg:#fdf0e2;
+  --brand-bg:#fff1b3; --brand-fg:#5c4a00;
+  --statusbar:#1a1200; --statusbar-fg:#ffd000; --statusbar-chip:#251a00;
+  --shadow: 0 1px 2px rgba(26,18,0,.06), 0 4px 16px rgba(26,18,0,.06);
+}
+.dark {
+  --bg:#1a1200; --panel:#251a00; --header:#1f1500; --border:#3a2c0a; --border-2:#5c4814;
+  --text:#f5f0e8; --muted:#b8ac93; --faint:#7a6e55; --accent:#ffd000; --accent-soft:#e0b600;
+  --orange:#fb923c; --green:#4ade80; --json-number:#93c5fd; --json-boolean:#c4b5fd;
+  --hover:#2e2208; --active:#3a2c0a; --recess:#120c00;
+  --amber:#facc15; --red:#f87171;
+  --k-claude-fg:#c9a4ff; --k-claude-bg:#2a1a3a; --k-shell-fg:#9bb4d6; --k-shell-bg:#1a2230;
+  --k-svc-fg:#7ed49b; --k-svc-bg:#142010; --k-edit-fg:#f0a96b; --k-edit-bg:#2a1a08;
+  --brand-bg:#3a2c0a; --brand-fg:#ffd000;
+  --statusbar:#251a00; --statusbar-fg:#ffd000; --statusbar-chip:#3a2c0a;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 22px rgba(0,0,0,.35);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--recess); color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px; -webkit-font-smoothing: antialiased;
+}
+.mono { font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; }
+button { font-family: inherit; cursor: pointer; }
+.float-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
+
+/* ===== app shell ===== */
+.app { display: flex; height: 100vh; padding: 8px; gap: 8px; }
+.chrome { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 8px; }
+.topbar { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 10px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
+.dot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--accent); }
+.ptab { display:flex; align-items:center; gap:6px; padding: 4px 10px; border-radius: 8px; font-weight:600; color: var(--muted); }
+.ptab.active { background: var(--active); color: var(--text); }
+.spacer { flex: 1; }
+.theme-seg { display:flex; border:1px solid var(--border-2); border-radius: 8px; overflow: hidden; height: 26px; }
+.theme-seg button { border:none; background:transparent; color: var(--muted); padding: 0 9px; font-size: 11px; font-weight:600; display:flex; align-items:center; gap:4px; }
+.theme-seg button.on { background: var(--accent); color: var(--panel); }
+.dark .theme-seg button.on { color: #1a1200; }
+
+.row { display: flex; flex: 1; gap: 8px; min-height: 0; }
+
+/* mode rail (44px, from WorkspaceRail.tsx) */
+.rail { width: 44px; flex-shrink: 0; display:flex; flex-direction:column; align-items:center; padding: 8px 0; gap: 4px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
+.rail button { width: 30px; height: 30px; border-radius: 8px; border: none; background: transparent; color: var(--muted); display: grid; place-items: center; }
+.rail button:hover { background: var(--hover); color: var(--text); }
+.rail button.active { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+.rail .sep { width: 20px; height: 1px; background: var(--border); margin: 4px 0; }
+
+/* ===== ops module panel ===== */
+.ops { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; position: relative; }
+
+/* primary tab strip: one tab per kubeconfig context */
+.ctx-tabs { display:flex; align-items:center; gap: 4px; height: 38px; padding: 4px 8px 0; background: var(--bg);
+  border-bottom: 1px solid var(--border); flex-shrink: 0; overflow-x: auto; }
+.ctx-tab { display:flex; align-items:center; gap:8px; height: 32px; padding: 0 10px 0 11px; border-radius: 9px 9px 0 0;
+  border: 1px solid transparent; border-bottom: none; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; position: relative; top: 1px; }
+.ctx-tab:hover { background: var(--hover); color: var(--text); }
+.ctx-tab.active { background: var(--panel); color: var(--text); border-color: var(--border); }
+.ctx-tab .cdot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.cdot.up { background: var(--green); } .cdot.warn { background: var(--amber); } .cdot.down { background: var(--red); }
+.ctx-tab .x { width:16px; height:16px; border-radius: 4px; display:grid; place-items:center; color: var(--faint); opacity: 0; }
+.ctx-tab:hover .x, .ctx-tab.active .x { opacity: 1; }
+.ctx-tab .x:hover { background: var(--active); color: var(--text); }
+.ctx-add { width: 28px; height: 28px; border-radius: 8px; border: 1px dashed var(--border-2); background: transparent; color: var(--muted); display:grid; place-items:center; flex-shrink:0; }
+.ctx-add:hover { border-color: var(--accent); color: var(--accent); }
+
+/* secondary tab strip: namespaces within the active context */
+.ns-tabs { display:flex; align-items:center; gap: 3px; height: 34px; padding: 0 8px; background: var(--panel);
+  border-bottom: 1px solid var(--border); flex-shrink: 0; overflow-x: auto; }
+.ns-tab { display:flex; align-items:center; gap:6px; height: 24px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.ns-tab:hover { background: var(--hover); color: var(--text); }
+.ns-tab.active { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.ns-tab .nsx { color: var(--faint); font-size: 10px; }
+.ns-tab.active .nsx { color: var(--accent-soft); }
+.ns-tab .x { opacity: 0; margin-left: 2px; display:inline-flex; }
+.ns-tab:hover .x { opacity: .8; }
+.ns-add { width: 22px; height: 22px; border-radius: 999px; border: 1px dashed var(--border-2); background: transparent; color: var(--muted); display:grid; place-items:center; flex-shrink:0; }
+.ns-add:hover { border-color: var(--accent); color: var(--accent); }
+
+.ops-toolbar { display:flex; align-items:center; gap: 8px; height: 40px; padding: 0 10px;
+  border-bottom: 1px solid var(--border); background: var(--bg); flex-shrink: 0; }
+.pill { display:inline-flex; align-items:center; gap:6px; height: 24px; padding: 0 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.pill.ok { background: var(--k-svc-bg); color: var(--k-svc-fg); }
+.pill.warn { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber); }
+.search { display:flex; align-items:center; gap:6px; height: 28px; padding: 0 9px; border-radius: 8px;
+  border: 1px solid var(--border-2); background: var(--panel); color: var(--muted); width: 190px; }
+.search input { border:none; background:transparent; outline:none; color: var(--text); font-size:12px; flex:1; }
+.tool-icon { width: 28px; height: 28px; border-radius: 8px; border:1px solid var(--border-2); background: var(--panel); color: var(--muted); display:grid; place-items:center; }
+.tool-icon:hover { color: var(--text); background: var(--hover); }
+
+.ops-grid { flex: 1; display: grid; grid-template-columns: 214px 1fr; min-height: 0; background: var(--panel); }
+.ops-grid.with-drawer { grid-template-columns: 214px 1fr 428px; }
+
+/* nav tree */
+.nav { overflow-y: auto; border-right: 1px solid var(--border); padding: 6px 0; }
+.nav-group { padding: 9px 12px 3px; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+.nav-item { display:flex; align-items:center; gap:9px; width: 100%; text-align:left; border:none; background:transparent;
+  padding: 5px 12px; color: var(--text); font-size: 12.5px; border-left: 2px solid transparent; }
+.nav-item:hover { background: var(--hover); }
+.nav-item.active { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); border-left-color: var(--accent); font-weight: 600; }
+.nav-item .ico { width:16px; display:inline-flex; justify-content:center; color: var(--muted); flex-shrink:0; }
+.nav-item.active .ico { color: var(--accent); }
+.nav-item .grow { flex: 1; }
+.nav-item .count { font-size: 10px; color: var(--faint); }
+.nav-item.active .count { color: var(--accent-soft); }
+
+/* main pane */
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.crumbs { display:flex; align-items:center; gap:6px; padding: 8px 14px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); }
+.crumbs b { color: var(--text); }
+.crumbs .link { color: var(--accent); cursor: pointer; }
+.crumbs .link:hover { text-decoration: underline; }
+
+/* controller list → drill-in affordance */
+.rt tbody tr.drill { cursor: pointer; }
+.chev { color: var(--faint); }
+.ratio { font-weight: 700; }
+.ratio.bad { color: var(--red); }
+
+/* controller detail header */
+.detail-head { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.ckind { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing:.05em; color: var(--accent); }
+.ctitle { font-size: 16px; font-weight: 800; margin-top: 2px; }
+.stat-row { display:flex; gap:8px; margin-top: 10px; flex-wrap: wrap; }
+.stat { border:1px solid var(--border); border-radius: 8px; padding: 6px 10px; min-width: 74px; }
+.stat .l { font-size: 9px; font-weight: 800; text-transform: uppercase; color: var(--faint); }
+.stat .v { font-size: 16px; font-weight: 800; margin-top: 1px; }
+.ctrl-sec { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing:.04em; color: var(--faint); padding: 12px 14px 6px; display:flex; align-items:center; gap:6px; }
+.ctrl-sec .c { color: var(--muted); font-weight: 700; }
+
+/* HPA card on controller detail */
+.hpa { display:flex; align-items:center; gap:14px; border:1px solid var(--border); border-radius:10px; padding:10px 12px; }
+.hpa .link { color: var(--accent); cursor:pointer; font-weight:700; }
+.hpa .link:hover { text-decoration: underline; }
+.hpa .reps { font-size:15px; font-weight:800; }
+.hpa .reps small { font-size:11px; font-weight:600; color:var(--muted); }
+.hpa .range { font-size:11px; color:var(--muted); }
+.hpa .metric { min-width:150px; }
+.hpa .metric .top { display:flex; justify-content:space-between; font-size:11px; margin-bottom:4px; }
+.hpa .metric .top b { color: var(--text); }
+.hpa .metric .over { color: var(--red); font-weight:700; }
+.hpa .bar { height:7px; border-radius:999px; background:var(--hover); position:relative; }
+.hpa .bar > i { overflow:hidden; }
+.hpa .bar > i { position:absolute; inset:0 auto 0 0; border-radius:999px; background:linear-gradient(90deg,var(--accent),var(--accent-soft)); }
+.hpa .bar > .tgt { position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--text); opacity:.55; }
+.hpa .last { margin-left:auto; font-size:10.5px; color:var(--faint); text-align:right; white-space:nowrap; }
+.hpa-none { display:flex; align-items:center; gap:10px; border:1px dashed var(--border-2); border-radius:10px; padding:10px 12px; font-size:12px; color:var(--muted); }
+.hpa-none .grow { flex:1; }
+
+/* Config & Secrets refs on controller detail */
+.cfg-list { display:flex; flex-direction:column; gap:6px; }
+.cfg { display:flex; align-items:center; gap:10px; border:1px solid var(--border); border-radius:9px; padding:8px 11px; }
+.cfg:hover { background:var(--hover); cursor:pointer; }
+.cfg.missing { border-style:dashed; border-color:color-mix(in srgb,var(--amber) 45%,var(--border-2)); }
+.cfg .kico { width:24px; height:24px; border-radius:6px; display:grid; place-items:center; flex-shrink:0; }
+.cfg .kico.cm { background:var(--k-shell-bg); color:var(--k-shell-fg); }
+.cfg .kico.sec { background:var(--k-edit-bg); color:var(--k-edit-fg); }
+.cfg .cname { font-weight:600; font-size:12.5px; }
+.cfg .kind-tag { font-size:9px; font-weight:800; text-transform:uppercase; letter-spacing:.03em; color:var(--faint); }
+.cfg .grow { flex:1; min-width:0; }
+.cfg .how { display:inline-flex; gap:4px; flex-wrap:wrap; }
+.how-chip { font-size:9.5px; font-weight:700; padding:1px 7px; border-radius:999px; background:var(--hover); color:var(--muted); white-space:nowrap; }
+.how-chip.vol { background:color-mix(in srgb,var(--json-number) 15%,transparent); color:var(--json-number); }
+.how-chip.env { background:color-mix(in srgb,var(--green) 15%,transparent); color:var(--green); }
+.how-chip.envfrom { background:color-mix(in srgb,var(--accent) 18%,transparent); color:var(--accent-soft); }
+.cfg .miss-tag { font-size:9.5px; font-weight:800; color:var(--amber); display:inline-flex; align-items:center; gap:3px; }
+.cfg .opt-tag { font-size:9.5px; font-weight:700; color:var(--faint); }
+
+/* overview dashboard */
+.dash { overflow-y: auto; padding: 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; align-content: start; }
+.card { padding: 12px 14px; }
+.card h4 { margin: 0 0 8px; font-size: 10px; font-weight: 800; letter-spacing:.04em; text-transform: uppercase; color: var(--faint); display:flex; align-items:center; gap:6px; }
+.card h4 .win { margin-left:auto; font-size:9px; font-weight:700; color:var(--muted); border:1px solid var(--border-2); border-radius:5px; padding:1px 6px; }
+.metric { font-size: 26px; font-weight: 800; line-height: 1; }
+.metric small { font-size: 12px; font-weight: 600; color: var(--muted); }
+.mrow { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); margin-top:8px; }
+.gauge { position: relative; width: 100%; height: 8px; border-radius: 999px; background: var(--hover); margin-top: 8px; overflow: hidden; }
+.gauge > i { position:absolute; inset: 0 auto 0 0; display:block; border-radius: 999px; }
+.legend { display:flex; gap:12px; font-size:10px; color:var(--muted); margin-top:8px; flex-wrap:wrap; }
+.legend span::before { content:''; display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:4px; vertical-align:0; }
+.lg-use::before { background: var(--accent); } .lg-req::before { background: var(--accent-soft); opacity:.6; }
+.lg-lim::before { background: var(--border-2); }
+.card.wide { grid-column: span 2; }
+.card.tall { grid-row: span 2; }
+.chart { height: 70px; margin-top: 8px; display:flex; align-items:flex-end; gap: 3px; }
+.chart > i { flex:1; border-radius: 2px 2px 0 0; }
+.evt { display:flex; gap: 8px; padding: 6px 0; border-bottom: 1px dashed var(--border); font-size: 11.5px; align-items:flex-start; }
+.evt:last-child { border-bottom: none; }
+.evt .sev { width: 6px; height: 6px; border-radius: 50%; margin-top: 5px; flex-shrink:0; }
+.sev.warn { background: var(--amber); } .sev.norm { background: var(--green); } .sev.err { background: var(--red); }
+.evt .who { color: var(--muted); } .evt .age { margin-left:auto; color: var(--faint); white-space:nowrap; }
+
+/* resource table */
+.tbl-wrap { flex: 1; overflow: auto; }
+table.rt { width: 100%; border-collapse: collapse; font-size: 12px; }
+.rt thead th { position: sticky; top: 0; background: var(--panel); text-align:left; font-weight:700; color: var(--text);
+  padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; z-index: 1; }
+.rt thead th.num { text-align: right; }
+.rt tbody td { padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.rt tbody td.num { text-align: right; }
+.rt tbody tr:hover { background: var(--hover); }
+.rt tbody tr.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.rt .name { font-weight: 600; }
+.badge { display:inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; }
+.b-run { background: var(--k-svc-bg); color: var(--k-svc-fg); }
+.b-pend { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber); }
+.b-err { background: color-mix(in srgb, var(--red) 16%, transparent); color: var(--red); }
+.b-term { background: var(--hover); color: var(--muted); }
+.dots { display:inline-flex; gap:3px; vertical-align: middle; }
+.dots i { width: 8px; height: 8px; border-radius: 2px; display:inline-block; }
+.d-ok { background: var(--green); } .d-warn { background: var(--amber); } .d-err { background: var(--red); }
+.ctrl { color: var(--json-number); }
+.restart-hi { color: var(--red); font-weight: 700; }
+.rowacts { display:inline-flex; gap:2px; opacity: 0; }
+.rt tbody tr:hover .rowacts { opacity: 1; }
+.rowacts button { width: 24px; height: 24px; border:none; background:transparent; border-radius: 6px; color: var(--muted); display:grid; place-items:center; }
+.rowacts button:hover { background: var(--active); color: var(--text); }
+.qos { font-size: 10px; color: var(--muted); }
+.mini-num { color: var(--muted); font-size: 11px; }
+
+/* detail drawer */
+.drawer { border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+.drawer-head { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.drawer-head .kind { font-size: 10px; font-weight: 800; letter-spacing:.05em; text-transform: uppercase; color: var(--accent); }
+.drawer-head .title { font-size: 15px; font-weight: 700; margin-top: 2px; display:flex; align-items:center; gap:8px; }
+.drawer-head .close { margin-left:auto; }
+.actbar { display:flex; gap:6px; margin-top: 10px; flex-wrap: wrap; }
+.dtabs { display:flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.dtabs button { border:none; background:transparent; color: var(--muted); font-size: 11.5px; font-weight:600; padding: 8px 10px; border-bottom: 2px solid transparent; }
+.dtabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+.dbody { flex:1; overflow-y: auto; padding: 12px 14px; }
+.kv { display: grid; grid-template-columns: 112px 1fr; gap: 4px 10px; font-size: 11.5px; margin-bottom: 12px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; color: var(--text); word-break: break-word; }
+.sec-label { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing:.04em; color: var(--faint); margin: 14px 0 6px; }
+.chips { display:flex; flex-wrap: wrap; gap: 4px; }
+.chip { font-size: 10px; padding: 2px 7px; border-radius: 6px; background: var(--hover); color: var(--muted); }
+.container-row { display:flex; align-items:center; gap:8px; padding: 7px 8px; border:1px solid var(--border); border-radius: 8px; margin-bottom: 6px; }
+.container-row .cname { font-weight:600; font-size: 12px; }
+.container-row .cimg { color: var(--faint); font-size: 10.5px; }
+.mini-btn { font-size: 10px; font-weight:700; padding: 3px 8px; border-radius: 6px; border:1px solid var(--border-2); background: var(--panel); color: var(--text); }
+.mini-btn:hover { border-color: var(--accent); }
+.mini-btn.accent { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+.dark .mini-btn.accent { color: #1a1200; }
+.mini-btn.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 55%, var(--border-2)); }
+
+.term { background: var(--statusbar); color: #d6cfa8; border-radius: 8px; padding: 10px 12px; font-size: 11px; line-height: 1.55; height: 220px; overflow-y: auto; }
+.term .p { color: var(--statusbar-fg); } .term .g { color: #7ed49b; } .term .m { color: #8fa8c9; } .term .w { color: #f0c674; }
+.term .cur { display:inline-block; width: 7px; height: 13px; background: var(--statusbar-fg); vertical-align: -2px; }
+.yaml { background: var(--bg); border:1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 11px; line-height: 1.6; overflow-x:auto; }
+.yaml .k { color: var(--json-number); } .yaml .s { color: var(--green); } .yaml .n { color: var(--json-boolean); } .yaml .c { color: var(--faint); }
+
+.footer { display:flex; align-items:center; gap: 14px; height: 26px; padding: 0 12px; border-top: 1px solid var(--border); background: var(--bg); font-size: 11px; color: var(--muted); flex-shrink:0; }
+.footer .g { color: var(--green); font-weight: 700; }
+
+.note { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 50;
+  background: var(--statusbar); color: var(--statusbar-fg); font-size: 11px; padding: 6px 14px; border-radius: 999px;
+  box-shadow: var(--shadow); display:flex; gap: 10px; align-items:center; }
+.note b { color: #fff; }
+svg.ic { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hidden { display: none !important; }
+.pop { position:absolute; z-index:30; padding:6px; width: 250px; }
+.pop .head { font-size:10px;font-weight:800;text-transform:uppercase;color:var(--faint);padding:6px 8px; }
+.pop .nav-item { border-radius:8px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="chrome">
+
+    <!-- faux tabterm top bar -->
+    <div class="topbar">
+      <div class="dot"></div>
+      <div class="ptab"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/></svg> infra</div>
+      <div class="ptab active"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7z"/></svg> clusters</div>
+      <div class="ptab"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg> scratch</div>
+      <div class="spacer"></div>
+      <div class="theme-seg" id="themeSeg">
+        <button data-t="light"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/></svg>Light</button>
+        <button data-t="dark"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>Dark</button>
+        <button data-t="system" class="on"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>System</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <!-- mode rail -->
+      <div class="rail">
+        <button title="Sessions"><svg class="ic" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg></button>
+        <button title="Notes"><svg class="ic" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></button>
+        <button title="Files"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7l2-3h6l2 3h6v13H3z"/></svg></button>
+        <button title="Git"><svg class="ic" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-6 2-6 5.5"/></svg></button>
+        <div class="sep"></div>
+        <button class="active" title="Ops — Kubernetes"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M12 22V12M3 7l9 5 9-5"/></svg></button>
+      </div>
+
+      <!-- OPS MODULE PANEL -->
+      <div class="ops float-card">
+
+        <!-- PRIMARY TAB STRIP: one tab per kubeconfig context -->
+        <div class="ctx-tabs" id="ctxTabs">
+          <button class="ctx-tab active" data-ctx="prod-us-east" data-health="up" onclick="pickCtxTab(this)">
+            <span class="cdot up"></span> prod-us-east <span class="x" onclick="event.stopPropagation()"><svg class="ic" viewBox="0 0 24 24" width="12" height="12"><path d="M18 6 6 18M6 6l12 12"/></svg></span>
+          </button>
+          <button class="ctx-tab" data-ctx="staging" data-health="warn" onclick="pickCtxTab(this)">
+            <span class="cdot warn"></span> staging <span class="x" onclick="event.stopPropagation()"><svg class="ic" viewBox="0 0 24 24" width="12" height="12"><path d="M18 6 6 18M6 6l12 12"/></svg></span>
+          </button>
+          <button class="ctx-tab" data-ctx="minikube" data-health="up" onclick="pickCtxTab(this)">
+            <span class="cdot up"></span> minikube <span class="x" onclick="event.stopPropagation()"><svg class="ic" viewBox="0 0 24 24" width="12" height="12"><path d="M18 6 6 18M6 6l12 12"/></svg></span>
+          </button>
+          <button class="ctx-add" title="Add context from kubeconfig" onclick="toggleCtx(event)"><svg class="ic" viewBox="0 0 24 24" width="15" height="15"><path d="M12 5v14M5 12h14"/></svg></button>
+        </div>
+
+        <!-- add-context popover -->
+        <div id="ctxPop" class="float-card pop hidden" style="top:34px; right:8px;">
+          <div class="head">open a context</div>
+          <button class="nav-item" onclick="addCtxTab('prod-eu-west')"><span class="ico"><svg class="ic" viewBox="0 0 24 24" width="14"><path d="M12 2 3 7v10l9 5 9-5V7z"/></svg></span><span class="grow">prod-eu-west</span></button>
+          <button class="nav-item" onclick="addCtxTab('dev-sandbox')"><span class="ico"><svg class="ic" viewBox="0 0 24 24" width="14"><path d="M12 2 3 7v10l9 5 9-5V7z"/></svg></span><span class="grow">dev-sandbox</span></button>
+          <button class="nav-item" onclick="addCtxTab('kind-local')"><span class="ico"><svg class="ic" viewBox="0 0 24 24" width="14"><path d="M12 2 3 7v10l9 5 9-5V7z"/></svg></span><span class="grow">kind-local</span><span class="count">local</span></button>
+        </div>
+
+        <!-- SECONDARY TAB STRIP: namespaces within the active context -->
+        <div class="ns-tabs" id="nsTabs">
+          <button class="ns-tab active" onclick="pickNsTab(this)">All namespaces <span class="nsx">73</span></button>
+          <button class="ns-tab" onclick="pickNsTab(this)">default <span class="nsx">42</span> <span class="x"><svg class="ic" viewBox="0 0 24 24" width="10" height="10"><path d="M18 6 6 18M6 6l12 12"/></svg></span></button>
+          <button class="ns-tab" onclick="pickNsTab(this)">kube-system <span class="nsx">18</span> <span class="x"><svg class="ic" viewBox="0 0 24 24" width="10" height="10"><path d="M18 6 6 18M6 6l12 12"/></svg></span></button>
+          <button class="ns-tab" onclick="pickNsTab(this)">payments <span class="nsx">11</span> <span class="x"><svg class="ic" viewBox="0 0 24 24" width="10" height="10"><path d="M18 6 6 18M6 6l12 12"/></svg></span></button>
+          <button class="ns-add" title="Pin another namespace as a tab" onclick="toggleNs(event)"><svg class="ic" viewBox="0 0 24 24" width="12" height="12"><path d="M12 5v14M5 12h14"/></svg></button>
+        </div>
+
+        <!-- pin-namespace popover -->
+        <div id="nsPop" class="float-card pop hidden" style="top:72px; left:8px; width:220px;">
+          <div class="head">pin a namespace tab</div>
+          <button class="nav-item" onclick="closePop()"><span class="grow">observability</span><span class="count">9</span></button>
+          <button class="nav-item" onclick="closePop()"><span class="grow">ingress-nginx</span><span class="count">3</span></button>
+          <button class="nav-item" onclick="closePop()"><span class="grow">cert-manager</span><span class="count">4</span></button>
+        </div>
+
+        <!-- slim toolbar -->
+        <div class="ops-toolbar">
+          <span class="pill ok" id="healthPill"><svg class="ic" viewBox="0 0 24 24" width="12" height="12"><path d="M20 6 9 17l-5-5"/></svg> Healthy</span>
+          <span style="font-size:11px;color:var(--muted)" id="ctxMeta" class="mono">prod-us-east · v1.29.4</span>
+          <div class="spacer"></div>
+          <div class="search">
+            <svg class="ic" viewBox="0 0 24 24" width="14" height="14"><circle cx="11" cy="11" r="7"/><path d="m21 21-4-4"/></svg>
+            <input placeholder="Search resources…  ⌘F" />
+          </div>
+          <button class="tool-icon" title="Open kubectl terminal (this context + namespace)"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg></button>
+          <button class="tool-icon" title="Refresh"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
+        </div>
+
+        <!-- grid -->
+        <div class="ops-grid" id="opsGrid">
+
+          <!-- NAV TREE (Lens IA, space-separated labels) -->
+          <nav class="nav">
+            <button class="nav-item" data-view="overview" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg></span><span class="grow">Cluster</span></button>
+            <button class="nav-item" data-view="apps" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></span><span class="grow">Applications</span></button>
+            <button class="nav-item" data-view="nodes" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 11h.01M10 11h.01"/></svg></span><span class="grow">Nodes</span><span class="count">6</span></button>
+
+            <div class="nav-group">Workloads</div>
+            <button class="nav-item" data-view="wl-overview" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9v9z"/></svg></span><span class="grow">Overview</span></button>
+            <button class="nav-item active" data-view="deploys" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12h8"/></svg></span><span class="grow">Deployments</span><span class="count">14</span></button>
+            <button class="nav-item" data-view="ds" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="1"/><rect x="4" y="14" width="16" height="6" rx="1"/></svg></span><span class="grow">Daemon Sets</span><span class="count">3</span></button>
+            <button class="nav-item" data-view="sts" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg></span><span class="grow">Stateful Sets</span><span class="count">2</span></button>
+            <button class="nav-item" data-view="rs" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="7" width="14" height="14" rx="2"/><path d="M7 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2"/></svg></span><span class="grow">Replica Sets</span><span class="count">14</span></button>
+            <button class="nav-item" data-view="jobs" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span><span class="grow">Jobs</span><span class="count">5</span></button>
+            <button class="nav-item" data-view="cron" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2 2"/></svg></span><span class="grow">Cron Jobs</span><span class="count">4</span></button>
+
+            <div class="nav-group">Config</div>
+            <button class="nav-item" data-view="cm" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h5"/></svg></span><span class="grow">Config Maps</span><span class="count">21</span></button>
+            <button class="nav-item" data-view="secrets" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span><span class="grow">Secrets</span><span class="count">17</span></button>
+            <button class="nav-item" data-view="hpa" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M21 7v5h-5"/></svg></span><span class="grow">Horizontal Pod Autoscalers</span><span class="count">6</span></button>
+            <button class="nav-item" data-view="pdb" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 10-4.5-2-8-5-8-10V7z"/></svg></span><span class="grow">Pod Disruption Budgets</span><span class="count">4</span></button>
+
+            <div class="nav-group">Network</div>
+            <button class="nav-item" data-view="svc" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5v4M12 11.5 6 17M12 11.5 18 17"/></svg></span><span class="grow">Services</span><span class="count">19</span></button>
+            <button class="nav-item" data-view="ep" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M8.5 12h7"/></svg></span><span class="grow">Endpoints</span></button>
+            <button class="nav-item" data-view="ing" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M3 12h18"/><path d="M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg></span><span class="grow">Ingresses</span><span class="count">5</span></button>
+            <button class="nav-item" data-view="netpol" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 10-4.5-2-8-5-8-10V7z"/><path d="M9 12l2 2 4-4"/></svg></span><span class="grow">Network Policies</span><span class="count">7</span></button>
+
+            <div class="nav-group">Storage</div>
+            <button class="nav-item" data-view="pvc" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/></svg></span><span class="grow">Persistent Volume Claims</span><span class="count">11</span></button>
+            <button class="nav-item" data-view="pv" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/></svg></span><span class="grow">Persistent Volumes</span><span class="count">11</span></button>
+            <button class="nav-item" data-view="sc" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/></svg></span><span class="grow">Storage Classes</span><span class="count">4</span></button>
+
+            <div class="nav-group">Cluster-wide</div>
+            <button class="nav-item" data-view="ns" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span class="grow">Namespaces</span><span class="count">9</span></button>
+            <button class="nav-item" data-view="events" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/></svg></span><span class="grow">Events</span></button>
+
+            <div class="nav-group">Helm</div>
+            <button class="nav-item" data-view="releases" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7z"/></svg></span><span class="grow">Releases</span><span class="count">8</span></button>
+            <button class="nav-item" data-view="charts" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M4 9h16"/></svg></span><span class="grow">Charts</span></button>
+
+            <div class="nav-group">Access Control</div>
+            <button class="nav-item" data-view="sa" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg></span><span class="grow">Service Accounts</span></button>
+            <button class="nav-item" data-view="roles" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6z"/></svg></span><span class="grow">Roles</span></button>
+            <button class="nav-item" data-view="bindings" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M8 12h8M8 12a3 3 0 0 1 0-6M16 12a3 3 0 0 1 0 6"/></svg></span><span class="grow">Role Bindings</span></button>
+
+            <div class="nav-group">Custom Resources</div>
+            <button class="nav-item" data-view="crd" onclick="pick(this)"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7l8-4 8 4-8 4z"/><path d="M4 7v10l8 4 8-4V7"/></svg></span><span class="grow">Definitions</span><span class="count">23</span></button>
+          </nav>
+
+          <!-- MAIN: Deployments list (default) — a CONTROLLER list, drillable -->
+          <div class="main" id="mainDeploys">
+            <div class="crumbs"><b>Workloads</b> <span>›</span> <b>Deployments</b> <span style="color:var(--faint)">· 14 · click one to see its pods</span></div>
+            <div class="tbl-wrap">
+              <table class="rt">
+                <thead><tr>
+                  <th>Name</th><th>Namespace</th><th class="num">Pods</th><th class="num">CPU</th><th class="num">Memory</th><th>Status</th><th>Age</th><th></th>
+                </tr></thead>
+                <tbody id="deployRows"></tbody>
+              </table>
+            </div>
+            <div class="footer">
+              <span>Context <b style="color:var(--text)">prod-us-east</b></span>
+              <span class="g">● connected</span>
+              <span>Server v1.29.4</span>
+              <span style="margin-left:auto">Auto-refresh 5s · last 2s ago</span>
+            </div>
+          </div>
+
+          <!-- MAIN: Controller detail — its scoped Pods (no global pod list) -->
+          <div class="main hidden" id="mainController">
+            <div class="crumbs"><span class="link" id="ctrlBack">Deployments</span> <span>›</span> <b id="ctrlName">web</b></div>
+            <div class="detail-head">
+              <div style="display:flex;align-items:flex-start;gap:10px">
+                <div>
+                  <div class="ckind" id="ctrlKind">Deployment</div>
+                  <div class="ctitle" id="ctrlTitle">web</div>
+                  <div class="mono" style="font-size:11px;color:var(--muted);margin-top:2px" id="ctrlNs">namespace: default</div>
+                </div>
+                <div style="margin-left:auto;display:flex;gap:6px">
+                  <button class="mini-btn"><svg class="ic" viewBox="0 0 24 24" width="12" height="12" style="display:inline;vertical-align:-2px"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/></svg> Restart</button>
+                  <button class="mini-btn">Scale</button>
+                  <button class="mini-btn">Edit</button>
+                </div>
+              </div>
+              <div class="stat-row" id="ctrlStats"></div>
+            </div>
+            <div class="ctrl-sec">Autoscaling</div>
+            <div id="ctrlHpa" style="padding:0 14px"></div>
+            <div class="ctrl-sec">Config &amp; Secrets <span class="c" id="ctrlCfgCount"></span>
+              <span style="margin-left:auto;font-weight:600;color:var(--muted);text-transform:none;letter-spacing:0;font-size:10px">referenced by this pod template · runtime API reads not shown</span>
+            </div>
+            <div id="ctrlCfg" style="padding:0 14px"></div>
+            <div class="ctrl-sec">Pods <span class="c" id="ctrlPodCount">(3)</span>
+              <span style="margin-left:auto;font-weight:600;color:var(--muted);text-transform:none;letter-spacing:0;font-size:10px">scoped to this controller · click a pod for details</span>
+            </div>
+            <div class="tbl-wrap">
+              <table class="rt">
+                <thead><tr>
+                  <th>Name</th><th>Containers</th><th class="num">CPU</th><th class="num">Memory</th><th class="num">Restarts</th><th>Node</th><th>QoS</th><th>Age</th><th>Status</th><th></th>
+                </tr></thead>
+                <tbody id="ctrlPodRows"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- MAIN: Cluster overview -->
+          <div class="main hidden" id="mainOverview">
+            <div class="crumbs"><b>Cluster</b> <span style="color:var(--faint)">· prod-us-east · metrics via Prometheus (auto-detected)</span></div>
+            <div class="dash">
+              <div class="card float-card"><h4>CPU <span class="win">1h ▾</span></h4>
+                <div class="chart" data-color="cpu"></div>
+                <div class="mrow"><span>Usage <b style="color:var(--text)">11.2</b> / Capacity 24 cores</span><span>46%</span></div>
+                <div class="gauge"><i style="width:46%;background:linear-gradient(90deg,var(--accent),var(--accent-soft))"></i></div>
+                <div class="legend"><span class="lg-use">Usage</span><span class="lg-req">Requests</span><span class="lg-lim">Limits</span></div>
+              </div>
+              <div class="card float-card"><h4>Memory <span class="win">1h ▾</span></h4>
+                <div class="chart" data-color="mem"></div>
+                <div class="mrow"><span>Usage <b style="color:var(--text)">60.6</b> / Capacity 96 GiB</span><span>63%</span></div>
+                <div class="gauge"><i style="width:63%;background:linear-gradient(90deg,var(--json-boolean),#a78bfa)"></i></div>
+                <div class="legend"><span class="lg-use">Usage</span><span class="lg-req">Requests</span><span class="lg-lim">Limits</span></div>
+              </div>
+              <div class="card float-card"><h4>Pods</h4>
+                <div class="metric" style="margin-top:6px">44 <small>/ 110 capacity</small></div>
+                <div class="mrow"><span>Allocatable 106</span><span>40%</span></div>
+                <div class="gauge"><i style="width:40%;background:linear-gradient(90deg,var(--green),#5cb85c)"></i></div>
+                <div class="legend"><span style="color:var(--muted)">42 running · 2 pending · 0 failed</span></div>
+              </div>
+
+              <div class="card float-card wide">
+                <h4>Issues <span class="win" style="border:none;color:var(--amber)">2 warnings</span></h4>
+                <div class="evt"><span class="sev err"></span><div><b>CrashLoopBackOff</b> · back-off restarting failed container <div class="who mono">pod/billing-cron-28291-h4kmd · payments</div></div><span class="age">7m</span></div>
+                <div class="evt"><span class="sev warn"></span><div><b>Unhealthy</b> · Readiness probe failed: HTTP 503 <div class="who mono">pod/payments-api-7d9c · payments</div></div><span class="age">1m</span></div>
+              </div>
+              <div class="card float-card">
+                <h4>Nodes</h4>
+                <div class="metric" style="margin-top:6px">6 <small>/ 6 ready</small></div>
+                <div class="mrow"><span>3 control-plane · 3 workers</span></div>
+                <div class="legend"><span class="pill ok" style="height:20px">all Ready</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- MAIN: generic placeholder -->
+          <div class="main hidden" id="mainGeneric">
+            <div class="crumbs" id="genCrumb"><b>—</b></div>
+            <div style="flex:1;display:grid;place-items:center;color:var(--faint);text-align:center;padding:40px">
+              <div>
+                <svg viewBox="0 0 24 24" width="42" height="42" style="stroke:currentColor;fill:none;stroke-width:1.4;opacity:.6"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M12 22V12M3 7l9 5 9-5"/></svg>
+                <div style="margin-top:12px;font-size:13px" id="genLabel">Resource list</div>
+                <div style="font-size:11px;margin-top:4px">Same sortable table + detail drawer idiom as Pods — columns adapt per resource kind.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- DETAIL DRAWER (pod) -->
+          <div class="drawer hidden" id="drawer">
+            <div class="drawer-head">
+              <div class="kind">Pod</div>
+              <div class="title">payments-api-7d9c4f8b6-xk2mp
+                <button class="tool-icon close" onclick="closeDrawer()" style="border:none;background:transparent"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+              </div>
+              <div class="actbar">
+                <button class="mini-btn accent"><svg class="ic" viewBox="0 0 24 24" width="12" height="12" style="display:inline;vertical-align:-2px"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3"/></svg> Shell</button>
+                <button class="mini-btn">Attach</button>
+                <button class="mini-btn">Logs</button>
+                <button class="mini-btn">Edit</button>
+                <button class="mini-btn">Evict</button>
+                <button class="mini-btn danger">Delete</button>
+              </div>
+            </div>
+            <div class="dtabs">
+              <button class="on" onclick="dtab(this,'d-overview')">Details</button>
+              <button onclick="dtab(this,'d-logs')">Logs</button>
+              <button onclick="dtab(this,'d-yaml')">YAML</button>
+              <button onclick="dtab(this,'d-events')">Events</button>
+            </div>
+            <div class="dbody">
+              <div id="d-overview">
+                <dl class="kv">
+                  <dt>Namespace</dt><dd class="mono">payments</dd>
+                  <dt>Status</dt><dd><span class="badge b-run">Running</span></dd>
+                  <dt>Node</dt><dd class="mono">ip-10-2-4-51</dd>
+                  <dt>Pod IP</dt><dd class="mono">10.244.3.17</dd>
+                  <dt>QoS Class</dt><dd>Burstable</dd>
+                  <dt>Controlled By</dt><dd class="mono ctrl">ReplicaSet/payments-api-7d9c4f8b6</dd>
+                  <dt>Created</dt><dd>2h ago (2026-07-01 14:02)</dd>
+                </dl>
+                <div class="sec-label">Labels</div>
+                <div class="chips"><span class="chip">app=payments-api</span><span class="chip">pod-template-hash=7d9c4f8b6</span><span class="chip">tier=backend</span></div>
+                <div class="sec-label">Metrics · CPU / Memory (Prometheus)</div>
+                <div class="chart" data-color="cpu" style="height:52px"></div>
+                <div class="sec-label">Containers</div>
+                <div class="container-row">
+                  <span class="dots"><i class="d-ok"></i></span>
+                  <div style="flex:1"><div class="cname">api</div><div class="cimg mono">ghcr.io/acme/payments-api:1.14.2</div></div>
+                  <button class="mini-btn">Shell</button><button class="mini-btn">Logs</button>
+                </div>
+                <div class="container-row">
+                  <span class="dots"><i class="d-warn"></i></span>
+                  <div style="flex:1"><div class="cname">otel-sidecar</div><div class="cimg mono">otel/opentelemetry-collector:0.98</div></div>
+                  <button class="mini-btn">Shell</button><button class="mini-btn">Logs</button>
+                </div>
+                <div class="sec-label">Resources</div>
+                <dl class="kv">
+                  <dt>CPU</dt><dd>120m / 500m <span style="color:var(--faint)">(req / limit)</span></dd>
+                  <dt>Memory</dt><dd>210Mi / 512Mi</dd>
+                </dl>
+              </div>
+              <div id="d-logs" class="hidden">
+                <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px">
+                  <select class="mini-btn" style="appearance:auto"><option>api</option><option>otel-sidecar</option></select>
+                  <label style="font-size:11px;color:var(--muted);display:flex;gap:4px;align-items:center"><input type="checkbox" checked> follow</label>
+                  <label style="font-size:11px;color:var(--muted);display:flex;gap:4px;align-items:center"><input type="checkbox"> timestamps</label>
+                  <span style="margin-left:auto;font-size:10px;color:var(--faint)">tail 500</span>
+                </div>
+                <div class="term mono">
+                  <div><span class="m">14:02:11</span> <span class="g">INFO</span>  server listening on :8080</div>
+                  <div><span class="m">14:02:11</span> <span class="g">INFO</span>  connected to postgres payments@db-primary</div>
+                  <div><span class="m">14:03:02</span> <span class="g">INFO</span>  POST /charge 200 <span class="p">41ms</span></div>
+                  <div><span class="m">14:03:04</span> <span class="w">WARN</span>  retrying idempotency lookup (attempt 2)</div>
+                  <div><span class="m">14:03:05</span> <span class="g">INFO</span>  POST /charge 200 <span class="p">58ms</span></div>
+                  <div><span class="m">14:03:19</span> <span class="g">INFO</span>  GET /healthz 200 <span class="p">1ms</span></div>
+                  <div><span class="m">14:03:21</span> <span class="w">WARN</span>  readiness probe latency high (820ms)</div>
+                  <div><span class="p">$</span> <span class="cur"></span></div>
+                </div>
+              </div>
+              <div id="d-yaml" class="hidden">
+                <div class="yaml mono">
+<span class="k">apiVersion</span>: v1<br>
+<span class="k">kind</span>: <span class="s">Pod</span><br>
+<span class="k">metadata</span>:<br>
+&nbsp;&nbsp;<span class="k">name</span>: <span class="s">payments-api-7d9c4f8b6-xk2mp</span><br>
+&nbsp;&nbsp;<span class="k">namespace</span>: <span class="s">payments</span><br>
+&nbsp;&nbsp;<span class="k">labels</span>:<br>
+&nbsp;&nbsp;&nbsp;&nbsp;<span class="k">app</span>: <span class="s">payments-api</span><br>
+<span class="k">spec</span>:<br>
+&nbsp;&nbsp;<span class="k">containers</span>:<br>
+&nbsp;&nbsp;- <span class="k">name</span>: <span class="s">api</span><br>
+&nbsp;&nbsp;&nbsp;&nbsp;<span class="k">image</span>: <span class="s">ghcr.io/acme/payments-api:1.14.2</span><br>
+&nbsp;&nbsp;&nbsp;&nbsp;<span class="k">ports</span>:<br>
+&nbsp;&nbsp;&nbsp;&nbsp;- <span class="k">containerPort</span>: <span class="n">8080</span><br>
+<span class="k">status</span>:<br>
+&nbsp;&nbsp;<span class="k">phase</span>: <span class="s">Running</span> <span class="c"># Edit applies to the cluster on save</span>
+                </div>
+              </div>
+              <div id="d-events" class="hidden">
+                <div class="evt"><span class="sev warn"></span><div><b>Unhealthy</b> · Readiness probe failed: HTTP 503 <div class="who">×3</div></div><span class="age">1m</span></div>
+                <div class="evt"><span class="sev norm"></span><div><b>Started</b> · Started container api</div><span class="age">2h</span></div>
+                <div class="evt"><span class="sev norm"></span><div><b>Pulled</b> · Container image already present on machine</div><span class="age">2h</span></div>
+                <div class="evt"><span class="sev norm"></span><div><b>Scheduled</b> · Assigned to ip-10-2-4-51</div><span class="age">2h</span></div>
+              </div>
+            </div>
+          </div>
+
+        </div><!-- /ops-grid -->
+      </div><!-- /ops panel -->
+    </div><!-- /row -->
+  </div>
+</div>
+
+<div class="note">
+  <span>tabterm · <b>ops</b> module mockup</span>
+  <span>— click a Pod row for the drawer; try the nav tree, cluster/namespace pickers, and Light/Dark/System.</span>
+</div>
+
+<script>
+/* ---------- theme ---------- */
+const seg = document.getElementById('themeSeg');
+const mq = window.matchMedia('(prefers-color-scheme: dark)');
+let mode = 'system';
+function apply(){ document.documentElement.classList.toggle('dark', mode==='dark' || (mode==='system' && mq.matches)); }
+seg.addEventListener('click', e => { const b=e.target.closest('button'); if(!b) return;
+  mode=b.dataset.t; [...seg.children].forEach(c=>c.classList.toggle('on', c===b)); apply(); });
+mq.addEventListener('change', ()=>{ if(mode==='system') apply(); });
+apply();
+
+/* ---------- sparkline charts ---------- */
+function fillChart(el){
+  const cpu = el.dataset.color === 'cpu';
+  const col = cpu ? 'color-mix(in srgb, var(--accent) 45%, transparent)' : 'color-mix(in srgb, var(--json-boolean) 45%, transparent)';
+  const base = cpu ? [40,55,48,62,58,70,46,52,60,44,66,50] : [60,64,58,66,70,63,68,61,65,59,72,64];
+  el.innerHTML = base.map(h=>`<i style="height:${h}%;background:${col}"></i>`).join('');
+}
+document.querySelectorAll('.chart[data-color]').forEach(fillChart);
+
+/* ---------- Deployments (a controller list) — drillable, no global pod list ---------- */
+const dotClass = { ok:'d-ok', warn:'d-warn', err:'d-err', pend:'d-warn' };
+// deployment: [name, ns, ready, desired, cpu, mem, badge, age]
+const deployments = [
+  ['web','default',3,3,'120m','282Mi','b-run','5d'],
+  ['payments-api','payments',3,4,'315m','598Mi','b-pend','2h'],
+  ['worker','default',2,2,'210m','320Mi','b-run','1d'],
+  ['coredns','kube-system',2,2,'16m','64Mi','b-run','30d'],
+  ['grafana','observability',0,1,'—','—','b-err','20s'],
+];
+// scoped pods per deployment: [name, containers[], cpu, mem, restarts, node, qos, age, status, badge]
+const podsByCtrl = {
+  web: [
+    ['web-6f8b5d4c9-2ntql',['ok'],'42m','96Mi',0,'ip-10-2-4-51','Guaranteed','3m','Running','b-run'],
+    ['web-6f8b5d4c9-p8xrd',['ok'],'39m','94Mi',0,'ip-10-2-3-88','Guaranteed','3m','Running','b-run'],
+    ['web-6f8b5d4c9-k2m9v',['ok'],'39m','92Mi',0,'ip-10-2-2-10','Guaranteed','3m','Running','b-run'],
+  ],
+  'payments-api': [
+    ['payments-api-7d9c4f8b6-xk2mp',['ok','warn'],'118m','208Mi',3,'ip-10-2-4-51','Burstable','2h','Running','b-run'],
+    ['payments-api-7d9c4f8b6-2wq8l',['ok'],'96m','192Mi',0,'ip-10-2-3-88','Burstable','2h','Running','b-run'],
+    ['payments-api-7d9c4f8b6-nn4rf',['ok'],'101m','198Mi',0,'ip-10-2-2-10','Burstable','2h','Running','b-run'],
+    ['payments-api-7d9c4f8b6-p9xzz',['pend'],'—','—',0,'—','Burstable','40s','Pending','b-pend'],
+  ],
+  worker: [
+    ['worker-5c2a7f1b3-lm9qz',['ok'],'110m','160Mi',0,'ip-10-2-3-88','Burstable','1d','Running','b-run'],
+    ['worker-5c2a7f1b3-tt81d',['ok'],'100m','160Mi',0,'ip-10-2-4-51','Burstable','1d','Running','b-run'],
+  ],
+  coredns: [
+    ['coredns-5d78c9-tv6bn',['ok'],'8m','32Mi',0,'ip-10-2-2-10','Burstable','30d','Running','b-run'],
+    ['coredns-5d78c9-q4l2p',['ok'],'8m','32Mi',0,'ip-10-2-3-88','Burstable','30d','Running','b-run'],
+  ],
+  grafana: [
+    ['grafana-778cd9-x9scl',['err'],'—','—',5,'ip-10-2-4-51','Burstable','20s','CrashLoopBackOff','b-err'],
+  ],
+};
+// HPA targeting each controller (spec.scaleTargetRef.{kind,name} → this controller).
+// At most one per controller. null = no HPA (replicas fixed).
+// [hpaName, min, max, current, metricLabel, curVal, targetVal, pct, lastScale]
+const hpaByCtrl = {
+  web: ['web','2','10',3,'CPU utilization','41%','70%',59,'scaled up 2→3 · 8m ago'],
+  'payments-api': ['payments-api','3','12',4,'CPU utilization','88%','75%',100,'scaled up 3→4 · 1m ago'],
+  worker: ['worker-qlen','1','6',2,'Kafka lag (external)','1.2k','2k msgs',60,'stable · 34m'],
+  coredns: null,   // fixed replicas
+  grafana: null,
+};
+
+// ConfigMaps/Secrets referenced by each controller's POD TEMPLATE (static walk of
+// envFrom / env.valueFrom / volumes). NOT runtime API reads. Each: how[] = mount paths.
+// [name, kind 'cm'|'sec', how[], optional?, missing?]
+const cfgByCtrl = {
+  web: [
+    ['web-config','cm',['volume:/etc/web','envFrom'],false,false],
+    ['feature-flags','cm',['env: FLAGS_JSON'],true,false],   // optional, present
+    ['web-tls','sec',['volume:/etc/tls'],false,false],
+  ],
+  'payments-api': [
+    ['payments-config','cm',['envFrom'],false,false],
+    ['payments-secrets','sec',['envFrom','env: DB_URL'],false,false],
+    ['stripe-key','sec',['env: STRIPE_KEY'],false,false],
+    ['legacy-overrides','cm',['env: LEGACY'],true,true],     // optional AND missing
+  ],
+  worker: [
+    ['worker-config','cm',['volume:/etc/worker'],false,false],
+    ['kafka-creds','sec',['envFrom'],false,false],
+  ],
+  coredns: [
+    ['coredns','cm',['volume:/etc/coredns'],false,false],
+  ],
+  grafana: [
+    ['grafana-ini','cm',['volume:/etc/grafana'],false,false],
+    ['grafana-admin','sec',['env: GF_ADMIN_PASSWORD'],false,false],
+  ],
+};
+// per-deployment header stats: [Ready, Up-to-date, Available, rolloutText, rolloutColor]
+const ctrlStats = {
+  web:['3 / 3','3','3','Complete','var(--green)'],
+  'payments-api':['3 / 4','4','3','Progressing','var(--amber)'],
+  worker:['2 / 2','2','2','Complete','var(--green)'],
+  coredns:['2 / 2','2','2','Complete','var(--green)'],
+  grafana:['0 / 1','1','0','Failed','var(--red)'],
+};
+
+function podRow(p){
+  const [name,cs,cpu,mem,rs,node,qos,age,status,badge] = p;
+  const dots = cs.map(c=>`<i class="${dotClass[c]}"></i>`).join('');
+  const restart = rs>=3 ? `<span class="restart-hi">${rs}</span>` : rs;
+  return `<tr onclick="openDrawer(this)">
+    <td class="name">${name}</td>
+    <td><span class="dots">${dots}</span> <span style="color:var(--faint);font-size:11px">${cs.length}</span></td>
+    <td class="num mini-num mono">${cpu}</td>
+    <td class="num mini-num mono">${mem}</td>
+    <td class="num">${restart}</td>
+    <td class="mono" style="color:var(--muted);font-size:11px">${node}</td>
+    <td class="qos">${qos}</td>
+    <td style="color:var(--muted)">${age}</td>
+    <td><span class="badge ${badge}">${status}</span></td>
+    <td><span class="rowacts">
+      <button title="Logs" onclick="event.stopPropagation()"><svg class="ic" viewBox="0 0 24 24" width="14" height="14"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+      <button title="Shell" onclick="event.stopPropagation()"><svg class="ic" viewBox="0 0 24 24" width="14" height="14"><path d="M4 6l4 4-4 4M12 14h6"/></svg></button>
+      <button title="More…" onclick="event.stopPropagation()"><svg class="ic" viewBox="0 0 24 24" width="14" height="14"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
+    </span></td>
+  </tr>`;
+}
+
+const deployBody = document.getElementById('deployRows');
+deployBody.innerHTML = deployments.map(d=>{
+  const [name,ns,ready,desired,cpu,mem,badge,age] = d;
+  const bad = ready<desired;
+  const statusText = ready===desired ? 'Available' : (ready===0 ? 'Unavailable' : 'Progressing');
+  return `<tr class="drill" onclick="openController('${name}')">
+    <td class="name">${name}</td>
+    <td class="mono" style="color:var(--muted)">${ns}</td>
+    <td class="num ratio ${bad?'bad':''}">${ready}/${desired}</td>
+    <td class="num mini-num mono">${cpu}</td>
+    <td class="num mini-num mono">${mem}</td>
+    <td><span class="badge ${badge}">${statusText}</span></td>
+    <td style="color:var(--muted)">${age}</td>
+    <td class="chev"><svg class="ic" viewBox="0 0 24 24" width="14" height="14"><path d="M9 6l6 6-6 6"/></svg></td>
+  </tr>`;
+}).join('');
+
+/* ---------- HPA linked to a controller (via scaleTargetRef) ---------- */
+function renderHpa(name){
+  const el = document.getElementById('ctrlHpa');
+  const h = hpaByCtrl[name];
+  if(!h){
+    const fixed = (deployments.find(x=>x[0]===name) || [])[3] ?? '—';
+    el.innerHTML = `<div class="hpa-none">
+      <svg class="ic" viewBox="0 0 24 24" width="15" height="15" style="color:var(--faint)"><path d="M3 17l6-6 4 4 8-8"/><path d="M21 7v5h-5"/></svg>
+      <span class="grow">No HPA — replicas fixed at <b style="color:var(--text)">${fixed}</b>.</span>
+      <button class="mini-btn">Create HPA</button>
+    </div>`;
+    return;
+  }
+  const [hn,min,max,cur,mlabel,curVal,tgtVal,pct] = h;
+  const last = h[8];
+  const over = pct>=100;
+  el.innerHTML = `<div class="hpa">
+    <div>
+      <div class="reps">${cur} <small>replicas</small></div>
+      <div class="range">min ${min} · max ${max}</div>
+    </div>
+    <div class="metric">
+      <div class="top"><span>${mlabel}</span><span class="${over?'over':''}"><b>${curVal}</b> / ${tgtVal}</span></div>
+      <div class="bar" title="marker = target"><i style="width:${Math.min(pct,100)}%"></i><span class="tgt" style="left:calc(100% - 1px)"></span></div>
+    </div>
+    <div class="last"><span class="link">HorizontalPodAutoscaler/${hn}</span><br>${last}</div>
+  </div>`;
+}
+
+/* ---------- Config & Secrets referenced by the controller's pod template ---------- */
+function howChip(h){
+  const cls = h.startsWith('volume') ? 'vol' : (h==='envFrom' ? 'envfrom' : 'env');
+  return `<span class="how-chip ${cls}">${h}</span>`;
+}
+function renderCfg(name){
+  const el = document.getElementById('ctrlCfg');
+  const list = cfgByCtrl[name] || [];
+  document.getElementById('ctrlCfgCount').textContent = `(${list.length})`;
+  if(!list.length){ el.innerHTML = `<div class="hpa-none"><span class="grow">No ConfigMaps or Secrets referenced in the pod template.</span></div>`; return; }
+  el.innerHTML = `<div class="cfg-list">` + list.map(c=>{
+    const [cn,kind,how,optional,missing] = c;
+    const isCm = kind==='cm';
+    const icon = isCm
+      ? `<svg class="ic" viewBox="0 0 24 24" width="14" height="14"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h5"/></svg>`
+      : `<svg class="ic" viewBox="0 0 24 24" width="14" height="14"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>`;
+    const tags = `${optional?'<span class="opt-tag">optional</span>':''}${missing?'<span class="miss-tag"><svg class="ic" viewBox="0 0 24 24" width="11" height="11"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>not found</span>':''}`;
+    return `<div class="cfg ${missing?'missing':''}">
+      <span class="kico ${isCm?'cm':'sec'}">${icon}</span>
+      <div class="grow">
+        <div style="display:flex;align-items:center;gap:8px"><span class="cname mono">${cn}</span><span class="kind-tag">${isCm?'ConfigMap':'Secret'}</span> ${tags}</div>
+        <div class="how" style="margin-top:3px">${how.map(howChip).join('')}</div>
+      </div>
+      <svg class="ic chev" viewBox="0 0 24 24" width="14" height="14"><path d="M9 6l6 6-6 6"/></svg>
+    </div>`;
+  }).join('') + `</div>`;
+}
+
+/* ---------- controller drill-in (its scoped pods) ---------- */
+function openController(name){
+  const d = deployments.find(x=>x[0]===name) || deployments[0];
+  document.getElementById('mainDeploys').classList.add('hidden');
+  document.getElementById('mainController').classList.remove('hidden');
+  document.getElementById('mainOverview').classList.add('hidden');
+  document.getElementById('mainGeneric').classList.add('hidden');
+  document.getElementById('ctrlName').textContent = name;
+  document.getElementById('ctrlTitle').textContent = name;
+  document.getElementById('ctrlNs').textContent = 'namespace: ' + d[1];
+  const s = ctrlStats[name] || ctrlStats.web;
+  document.getElementById('ctrlStats').innerHTML =
+    `<div class="stat"><div class="l">Ready</div><div class="v">${s[0]}</div></div>
+     <div class="stat"><div class="l">Up-to-date</div><div class="v">${s[1]}</div></div>
+     <div class="stat"><div class="l">Available</div><div class="v">${s[2]}</div></div>
+     <div class="stat"><div class="l">Rollout</div><div class="v" style="font-size:12px;padding-top:3px;color:${s[4]}">${s[3]}</div></div>`;
+  renderHpa(name);
+  renderCfg(name);
+  const list = podsByCtrl[name] || [];
+  document.getElementById('ctrlPodCount').textContent = `(${list.length})`;
+  document.getElementById('ctrlPodRows').innerHTML = list.map(podRow).join('');
+  closeDrawer();
+}
+document.getElementById('ctrlBack').onclick = ()=>{
+  document.getElementById('mainController').classList.add('hidden');
+  document.getElementById('mainDeploys').classList.remove('hidden');
+  closeDrawer();
+};
+
+/* ---------- drawer ---------- */
+const grid = document.getElementById('opsGrid');
+function openDrawer(tr){
+  document.querySelectorAll('#ctrlPodRows tr').forEach(r=>r.classList.remove('sel'));
+  tr.classList.add('sel');
+  document.getElementById('drawer').classList.remove('hidden');
+  grid.classList.add('with-drawer');
+}
+function closeDrawer(){ document.getElementById('drawer').classList.add('hidden'); grid.classList.remove('with-drawer'); }
+function dtab(btn,id){
+  btn.parentNode.querySelectorAll('button').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on');
+  ['d-overview','d-logs','d-yaml','d-events'].forEach(x=>document.getElementById(x).classList.toggle('hidden', x!==id));
+}
+
+/* ---------- nav switching ---------- */
+function pick(btn){
+  document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  const v = btn.dataset.view;
+  const label = btn.querySelector('.grow').textContent.trim();
+  // "deploys" is the fleshed-out controller list; other controller kinds reuse it as a stand-in.
+  const showDeploys = v==='deploys', showOv = v==='overview';
+  document.getElementById('mainDeploys').classList.toggle('hidden', !showDeploys);
+  document.getElementById('mainController').classList.add('hidden');
+  document.getElementById('mainOverview').classList.toggle('hidden', !showOv);
+  document.getElementById('mainGeneric').classList.toggle('hidden', showDeploys||showOv);
+  closeDrawer();
+  if(!showDeploys && !showOv){
+    document.getElementById('genCrumb').innerHTML = `<b>${label}</b>`;
+    document.getElementById('genLabel').textContent = label + ' — resource list';
+  }
+}
+
+/* ---------- context tabs (primary) ---------- */
+// each context carries its own server version + namespace tab set + health
+const CTX = {
+  'prod-us-east': { ver:'v1.29.4', health:['ok','Healthy'], ns:[['All namespaces',73,true],['default',42],['kube-system',18],['payments',11]] },
+  'staging':      { ver:'v1.30.1', health:['warn','1 issue'], ns:[['All namespaces',31,true],['default',20],['payments',7]] },
+  'minikube':     { ver:'v1.31.0', health:['ok','Healthy'], ns:[['All namespaces',9,true],['default',9]] },
+};
+function renderNsTabs(ctx){
+  const tabs = document.getElementById('nsTabs');
+  const rows = (CTX[ctx]?.ns || []).map((n,i)=>{
+    const [name,count,all] = n;
+    const x = all ? '' : ` <span class="x"><svg class="ic" viewBox="0 0 24 24" width="10" height="10"><path d="M18 6 6 18M6 6l12 12"/></svg></span>`;
+    return `<button class="ns-tab ${i===0?'active':''}" onclick="pickNsTab(this)">${name} <span class="nsx">${count}</span>${x}</button>`;
+  }).join('');
+  tabs.innerHTML = rows + `<button class="ns-add" title="Pin another namespace as a tab" onclick="toggleNs(event)"><svg class="ic" viewBox="0 0 24 24" width="12" height="12"><path d="M12 5v14M5 12h14"/></svg></button>`;
+}
+function pickCtxTab(btn){
+  document.querySelectorAll('.ctx-tab').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  const ctx = btn.dataset.ctx, c = CTX[ctx];
+  document.getElementById('ctxMeta').textContent = `${ctx} · ${c.ver}`;
+  const pill = document.getElementById('healthPill');
+  const ok = c.health[0]==='ok';
+  pill.className = 'pill ' + (ok?'ok':'warn');
+  pill.innerHTML = `<svg class="ic" viewBox="0 0 24 24" width="12" height="12"><path d="${ok?'M20 6 9 17l-5-5':'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'}"/></svg> ${c.health[1]}`;
+  renderNsTabs(ctx);
+  closeDrawer(); closePop();
+}
+function pickNsTab(btn){
+  btn.parentNode.querySelectorAll('.ns-tab').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+}
+function addCtxTab(name){
+  const strip = document.getElementById('ctxTabs');
+  if(!CTX[name]) CTX[name] = { ver:'v1.30.0', health:['ok','Healthy'], ns:[['All namespaces',12,true],['default',12]] };
+  const b = document.createElement('button');
+  b.className = 'ctx-tab'; b.dataset.ctx = name; b.dataset.health='up';
+  b.onclick = ()=>pickCtxTab(b);
+  b.innerHTML = `<span class="cdot up"></span> ${name} <span class="x" onclick="event.stopPropagation()"><svg class="ic" viewBox="0 0 24 24" width="12" height="12"><path d="M18 6 6 18M6 6l12 12"/></svg></span>`;
+  strip.insertBefore(b, strip.querySelector('.ctx-add'));
+  closePop(); pickCtxTab(b);
+}
+
+/* ---------- popovers ---------- */
+function closePop(){ document.getElementById('ctxPop').classList.add('hidden'); document.getElementById('nsPop').classList.add('hidden'); }
+function toggleCtx(e){ e.stopPropagation(); document.getElementById('nsPop').classList.add('hidden'); document.getElementById('ctxPop').classList.toggle('hidden'); }
+function toggleNs(e){ e.stopPropagation(); document.getElementById('ctxPop').classList.add('hidden'); document.getElementById('nsPop').classList.toggle('hidden'); }
+document.addEventListener('click', e=>{
+  if(!e.target.closest('.ctx-add') && !e.target.closest('#ctxPop')) document.getElementById('ctxPop').classList.add('hidden');
+  if(!e.target.closest('.ns-add') && !e.target.closest('#nsPop')) document.getElementById('nsPop').classList.add('hidden');
+});
+</script>
+</body>
+</html>
