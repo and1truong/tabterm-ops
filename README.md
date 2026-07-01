@@ -24,3 +24,11 @@ This is an **orphan branch** — mockups only, no module source.
 - **`tabterm-ops-pod-access.html`** — side-by-side comparison of two ways to
   reach a Pod once Pods are removed from the top nav (drill-in vs. drill-in +
   searchable Pods). Variant A (drill-in) was chosen.
+
+## Screenshots
+
+- **`screenshots/4c9392.png`** — the full ops view mid-flow: a Deployment
+  (`payments-api`) drilled in — showing Autoscaling (HPA over target) and
+  Config & Secrets — with a scoped Pod selected and its detail drawer open.
+
+  ![ops module — controller detail + pod drawer](screenshots/4c9392.png)
